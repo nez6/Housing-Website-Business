@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --color-ink: #14171c;
+  --color-gold: #b8893a;
+  --color-paper: #faf8f4;
+  /* Dark panels (bg-panel) stay dark in both themes. */
+  --color-panel: #14171c;
+}
+
+/* Theme tokens. Light is the default; dark is set by data-theme="dark" on <html> (see ThemeToggle). */
+:root { --surface: #ffffff; --chart-grid: #eeeeee; --chart-cursor: #f5f5f4; }
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #1e1a17;
+  --chart-grid: #3a3531;
+  --chart-cursor: #2b2724;
+  --color-paper: #14110f;
+  --color-ink: #f4f1ec;
+  --color-panel: #2a2521;
+  /* Neutral scale, inverted so text-stone-400..700 stay readable and bg-stone-50/100 become dark surfaces. */
+  --color-stone-50: #26221f;
+  --color-stone-100: #2d2926;
+  --color-stone-200: #3e3934;
+  --color-stone-300: #5b544e;
+  --color-stone-400: #938b83;
+  --color-stone-500: #aea79f;
+  --color-stone-600: #c8c2bb;
+  --color-stone-700: #dad5cf;
+  --color-stone-800: #e9e5e0;
+  --color-stone-900: #f3f0ec;
+  /* Tinted callouts: dark tints with light text. */
+  --color-amber-50: #2d2313; --color-amber-100: #3b2d15; --color-amber-200: #5a4517;
+  --color-amber-700: #fbbf24; --color-amber-800: #fcd34d; --color-amber-900: #fde68a;
+  --color-emerald-50: #10261d; --color-emerald-700: #6ee7b7; --color-emerald-800: #a7f3d0;
+  --color-rose-50: #2c1619; --color-rose-700: #fda4af; --color-rose-800: #fecdd3;
+  --color-teal-50: #0f2624; --color-teal-700: #5eead4; --color-teal-800: #99f6e4;
+  --color-indigo-50: #191a30; --color-indigo-700: #a5b4fc; --color-indigo-800: #c7d2fe;
+}
+/* Dark panels keep the original light-on-dark neutrals and amber accent inside them. */
+html[data-theme="dark"] .bg-panel {
+  --color-stone-200: #e7e5e4; --color-stone-300: #d6d3d1; --color-stone-400: #a8a29e; --color-stone-500: #78716c;
+  --color-amber-300: #fcd34d;
+}
+html[data-theme="dark"] .bg-white { background-color: var(--surface); }
+html[data-theme="dark"] .btn { background-color: #f4f1ec; color: #14171c; }
+html[data-theme="dark"] .btn:hover { background-color: #e5e0d9; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  @apply bg-paper text-ink antialiased;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Component classes live in the components layer so Tailwind utilities (bg-amber-50, !border-0, ...) can override them. */
+@layer components {
+  .card { @apply rounded-3xl border border-stone-200/70 shadow-sm; background-color: var(--surface); }
+  .field { @apply w-full px-4 py-3 rounded-xl bg-stone-50 border border-stone-200 focus:outline-none focus:ring-2 focus:ring-gold/40 text-sm; }
+  .btn { @apply whitespace-nowrap inline-flex items-center justify-center px-6 py-3 rounded-full bg-ink text-white text-sm font-semibold hover:bg-stone-800 transition-colors cursor-pointer; }
+  .btn-gold { @apply whitespace-nowrap inline-flex items-center justify-center px-6 py-3 rounded-full bg-gold text-white text-sm font-semibold hover:opacity-90 transition-opacity cursor-pointer; }
+  .btn-ghost { @apply whitespace-nowrap inline-flex items-center justify-center px-4 py-2 rounded-full text-sm font-medium text-stone-500 hover:text-ink transition-colors cursor-pointer; }
+  .label { @apply text-[11px] font-semibold text-stone-400 uppercase tracking-widest; }
+}

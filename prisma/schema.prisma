@@ -1,0 +1,307 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// SQLite for local development. To go to production, change provider to "postgresql"
+// and point DATABASE_URL at a hosted Postgres (Neon, Supabase, etc).
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String         @id @default(cuid())
+  email            String         @unique
+  name             String?
+  passwordHash     String
+  stripeCustomerId String?        @unique
+  createdAt        DateTime       @default(now())
+  subscriptions    Subscription[]
+  houseTasks       HouseTask[]
+  homeTasks        HomeTask[]
+  catalogItems     CatalogItem[]
+  budgetItems      BudgetItem[]
+  budgetLimits     BudgetLimit[]
+  properties       Property[]
+  purchases        Purchase[]
+  courseProgress   CourseProgress[]
+  criteria         Criterion[]
+  places           Place[]
+  budgetProfile    BudgetProfile?
+  renterProfile    RenterProfile?
+  visionItems      VisionItem[]
+  subleases        Sublease[]
+}
+
+// One row per product a user subscribes to: "house" | "home" | "budget"
+model Subscription {
+  id                   String  @id @default(cuid())
+  userId               String
+  product              String
+  status               String
+  stripeSubscriptionId String  @unique
+  user                 User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, product])
+}
+
+model HouseTask {
+  id      String  @id @default(cuid())
+  userId  String
+  stage   String
+  title   String
+  dueDate String?
+  done    Boolean @default(false)
+  sort    Int     @default(0)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model HomeTask {
+  id        String  @id @default(cuid())
+  userId    String
+  area      String
+  title     String
+  frequency String  @default("weekly")
+  done      Boolean @default(false)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model CatalogItem {
+  id       String @id @default(cuid())
+  userId   String
+  category String
+  name     String
+  type     String // "have" | "want"
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model BudgetItem {
+  id          String   @id @default(cuid())
+  userId      String
+  date        String
+  amount      Float
+  category    String
+  type        String // "income" | "expense" | "savings"
+  description String?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model BudgetLimit {
+  id     String @id @default(cuid())
+  userId String
+  category String
+  amount Float
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category])
+}
+
+// House-hacking business: one row per property the user owns and rents part of.
+model Property {
+  id           String   @id @default(cuid())
+  userId       String
+  name         String
+  address      String?
+  purchasePrice Float
+  closingCosts Float    @default(0)   // closing costs added to basis
+  landPct      Float    @default(20)  // % of value that is land (not depreciable)
+  rentalPct    Float    @default(50)  // % of the home that is rented out
+  inServiceDate String?               // date it was first available for rent (YYYY-MM-DD)
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expenses     Expense[]
+  incomes      RentIncome[]
+
+  @@index([userId])
+}
+
+model Expense {
+  id          String   @id @default(cuid())
+  userId      String
+  propertyId  String
+  date        String
+  vendor      String
+  amount      Float
+  category    String
+  use         String   // "rental" (100%) | "shared" (split by rental %) | "personal"
+  note        String?
+  receiptPath String?
+  receiptName String?
+  receiptType String?
+  createdAt   DateTime @default(now())
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([userId, propertyId])
+}
+
+model RentIncome {
+  id         String   @id @default(cuid())
+  userId     String
+  propertyId String
+  date       String
+  amount     Float
+  note       String?
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([userId, propertyId])
+}
+
+// One-time purchases. Any paid purchase unlocks all five tools; "program" also unlocks the Program area.
+model Purchase {
+  id              String   @id @default(cuid())
+  userId          String
+  offer           String   // "lifetime" | "program"
+  status          String   // "paid" | "refunded"
+  stripeSessionId String   @unique
+  paymentIntentId String?
+  createdAt       DateTime @default(now())
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([paymentIntentId])
+}
+
+// One row per lesson a user has marked complete. lessonSlug matches Lesson.slug in src/lib/course.ts.
+model CourseProgress {
+  id         String   @id @default(cuid())
+  userId     String
+  lessonSlug String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonSlug])
+}
+
+// Decision matrix: what the user values (weighted), the places they are comparing, and a 0-10 score for each pair.
+model Criterion {
+  id     String       @id @default(cuid())
+  userId String
+  name   String
+  weight Int          @default(3) // importance, 1 (nice to have) to 10 (must have)
+  sort   Int          @default(0)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scores PlaceScore[]
+
+  @@index([userId])
+}
+
+model Place {
+  id          String       @id @default(cuid())
+  userId      String
+  name        String
+  monthlyCost Float?
+  price       Float?   // purchase price, when this place is a goal house
+  area        String?
+  bedrooms    Int?
+  baths       Float?
+  url         String?  // listing link
+  status      String   @default("dreaming") // dreaming | touring | offer | passed
+  notes       String?
+  createdAt   DateTime     @default(now())
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scores      PlaceScore[]
+
+  @@index([userId])
+}
+
+model PlaceScore {
+  id          String    @id @default(cuid())
+  placeId     String
+  criterionId String
+  score       Int       // 0-10
+  place       Place     @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  criterion   Criterion @relation(fields: [criterionId], references: [id], onDelete: Cascade)
+
+  @@unique([placeId, criterionId])
+}
+
+// Receipt file bytes, kept in the database so hosting needs no separate file storage.
+// Expense.receiptPath holds this row's id (older local receipts hold a filename in uploads/).
+model ReceiptFile {
+  id        String   @id @default(cuid())
+  data      Bytes
+  createdAt DateTime @default(now())
+}
+
+// The Budget Planner "plan": income, goals, how much to save for a home, and the readiness checklist.
+model BudgetProfile {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  monthlyIncome  Float    @default(0)   // take-home pay per month
+  annualGross    Float    @default(0)   // salary before taxes, per year (lenders use this for debt-to-income)
+  monthlyDebts   Float    @default(0)   // car, student loan, card and other monthly debt payments
+  savePct        Float    @default(20)  // % of take-home to save toward the home
+  downPct        Float    @default(5)   // down payment % they are aiming for
+  currentSavings Float    @default(0)
+  hasHysa        Boolean  @default(false)
+  has401k        Boolean  @default(false)
+  goals          String   @default("{}") // JSON: { primary: string[], notes: { [dimension]: string } }
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Renter to Homeowner program.
+model RenterProfile {
+  id                String  @id @default(cuid())
+  userId            String  @unique
+  vision            String  @default("")               // "my dream life" statement
+  landlordPermission String @default("not_asked")      // not_asked | requested | approved
+  leaseRent         Float   @default(0)                // what they pay their own landlord per month
+  leaseEnd          String?
+  checks            String  @default("[]")             // JSON array of completed sublease-checklist keys
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VisionItem {
+  id         String   @id @default(cuid())
+  userId     String
+  dimension  String   // one of the nine wellness dimensions (src/lib/wellness.ts)
+  title      String
+  why        String?
+  targetDate String?
+  done       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// One row per room the renter sublets.
+model Sublease {
+  id              String            @id @default(cuid())
+  userId          String
+  room            String
+  tenantName      String?
+  rent            Float
+  deposit         Float             @default(0)
+  depositPaid     Boolean           @default(false)
+  agreementSigned Boolean           @default(false)
+  startDate       String?
+  endDate         String?
+  active          Boolean           @default(true)
+  notes           String?
+  createdAt       DateTime          @default(now())
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments        SubleasePayment[]
+
+  @@index([userId])
+}
+
+model SubleasePayment {
+  id         String   @id @default(cuid())
+  subleaseId String
+  month      String   // YYYY-MM
+  paidOn     String?
+  sublease   Sublease @relation(fields: [subleaseId], references: [id], onDelete: Cascade)
+
+  @@unique([subleaseId, month])
+}

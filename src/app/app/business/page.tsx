@@ -72,6 +72,7 @@ export default async function BusinessPage({ searchParams }: { searchParams: Pro
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {properties.length > 1 && properties.map(x => <Link key={x.id} href={`/app/business?p=${x.id}`} className={x.id === prop.id ? "btn" : "btn-ghost !border !border-stone-200"}>{x.name}</Link>)}
+          <Link href="/app/business/lease" className="btn-ghost !border !border-stone-200">Leases</Link>
           <Link href={`/app/business/tax?p=${prop.id}&year=${year}`} className="btn-gold">Open tax sheet</Link>
         </div>
       </div>

@@ -124,6 +124,7 @@ model Property {
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   expenses     Expense[]
   incomes      RentIncome[]
+  leases       Lease[]
 
   @@index([userId])
 }
@@ -328,4 +329,54 @@ model BudgetLine {
 
   @@unique([userId, name])
   @@index([userId])
+}
+
+// A lease built from structured terms and optional clauses (see src/lib/lease.ts), with a real
+// e-signature audit trail (LeaseSignature). documentText is regenerated on every draft edit;
+// signedText is a frozen snapshot taken the moment the lease is sent for signature, so what gets
+// signed can never silently change underneath a signature.
+model Lease {
+  id              String   @id @default(cuid())
+  userId          String
+  propertyId      String
+  unit            String   @default("")   // e.g. "Unit B" or "Back bedroom", blank for a whole-home lease
+  landlordName    String
+  tenantName      String
+  tenantEmail     String?
+  rentAmount      Float
+  dueDay          Int      @default(1)
+  lateFeeAmount   Float    @default(0)
+  lateFeeGraceDays Int     @default(3)
+  depositAmount   Float    @default(0)
+  termStart       String?
+  termEnd         String?  // blank = month to month
+  utilitiesIncluded String @default("")
+  clauses         String   @default("{}") // JSON: LeaseClauses (see src/lib/lease.ts)
+  documentText    String   @default("")   // live draft text, regenerated on save
+  signedText      String?                 // frozen text as of "sent for signature"
+  status          String   @default("draft") // draft | sent | executed | voided
+  signToken       String   @unique @default(cuid())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  property        Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  signatures      LeaseSignature[]
+
+  @@index([userId])
+}
+
+// One row per person who signs. role distinguishes landlord (signed in-app) from tenant (signed
+// via the public link). textHash lets anyone verify the signature matches the exact signedText.
+model LeaseSignature {
+  id           String   @id @default(cuid())
+  leaseId      String
+  role         String   // landlord | tenant
+  name         String
+  consentGiven Boolean  @default(false)
+  textHash     String
+  ipAddress    String?
+  userAgent    String?
+  signedAt     DateTime @default(now())
+  lease        Lease    @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+
+  @@index([leaseId])
 }

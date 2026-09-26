@@ -103,6 +103,11 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
 
       {profile && (
         <>
+          <section className="card p-6 flex items-center justify-between gap-4 flex-wrap">
+            <div><p className="label text-gold mb-1">Next</p><p className="font-serif text-2xl font-bold">Turn your plan into a monthly budget.</p><p className="text-sm text-stone-500">Choose how to split your {money(v.monthlyIncome)} take-home between needs, wants and savings.</p></div>
+            <Link href="/app/budget/build" className="btn-gold">Build my budget</Link>
+          </section>
+
           <section className="card p-8">
             <p className="label text-gold mb-1">Your first program</p>
             <h2 className="font-serif text-3xl font-bold mb-2">{track === "buy" ? "You're ready to start the buying track." : "Start with the Renter Playbook."}</h2>

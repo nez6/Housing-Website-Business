@@ -5,16 +5,19 @@ import { logout } from "../auth/actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  // Same order as the journey on the landing page.
+  // Two paths and the course on top; the individual tools sit underneath.
   const links = [
     ["/app", "Dashboard"],
+    ["/app/renter", "Path 1: Rent → Own"],
+    ["/app/owner", "Path 2: Own → House Hack"],
+    ["/app/course", "Course"],
+  ];
+  const tools = [
     ["/app/budget", "Budget"],
     ["/app/markets", "Markets"],
     ["/app/house", "House"],
     ["/app/business", "Rental business"],
     ["/app/home", "Home"],
-    ["/app/renter", "Renter program"],
-    ["/app/course", "Course"],
   ];
   return (
     <div className="min-h-screen">
@@ -30,6 +33,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <form action={logout}><button className="btn-ghost">Log out</button></form>
           </div>
         </div>
+        <div className="border-t border-stone-100"><nav className="max-w-6xl mx-auto px-6 py-1 flex items-center gap-1 flex-wrap"><span className="label mr-2">Tools</span>{tools.map(([href, label]) => <Link key={href} href={href} className="btn-ghost !py-1 text-xs">{label}</Link>)}</nav></div>
       </header>
       <main className="max-w-6xl mx-auto px-6 py-10">{children}</main>
     </div>

@@ -23,6 +23,7 @@ export type CaseStudy = {
   who: string;          // who the buyer is
   where?: string;
   headline: string;     // the result, in one line
+  image?: { src: string; alt: string; position?: string; caption?: string }; // optional photo, a file in public/
   before: string;       // where they started
   obstacle: string;     // what was in the way (the reader's own fear)
   approach: Step[];     // what they did, step by step, each with the product track that supports it
@@ -99,6 +100,7 @@ export const CASE_STUDIES: CaseStudy[] = [
     title: "Natalie Zachariah: Founder Case Study",
     who: "Natalie Zachariah, Founder · engineer with a full-time job",
     headline: "At 24, bought a townhome and now pays about $400 a month.",
+    image: { src: "/case-study-natalie.jpg", alt: "Natalie smiling in front of her townhome with two friends and her dog", position: "50% 38%" },
     before:
       "Natalie was 23, working full time as an engineer, and starting to think about owning a home. She began looking in Portland, then realized it wasn't her forever home and she wasn't growing in the area she wanted to grow. She pivoted, and her first deal became a home in North Carolina. She also wanted a part-time income to fall back on if she ever left her job. She had already rented out rooms in her own apartments, but she didn't think buying was achievable for her.",
     obstacle:
@@ -142,7 +144,7 @@ export const CASE_STUDIES: CaseStudy[] = [
       { label: "Payment with escrow and taxes", value: "About $2,200" },
       { label: "Time to buy, then set up rooms", value: "3 + 3 months" },
     ],
-    quote: { text: "Nothing in life happens without a little bit of risk. If you're scared to start, a good team and a community of good people is what makes you confident that even the worst case, you'll be okay.", name: "Natalie Zachariah" },
+    quote: { text: "Nothing in life happens without a little bit of risk. If you're scared to start, a good team and a community of good people is what makes you confident that even if the worst case happens, you will be okay.", name: "Natalie Zachariah" },
   },
 ];
 

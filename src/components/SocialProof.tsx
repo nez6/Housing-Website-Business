@@ -45,6 +45,10 @@ export function CaseStudies() {
             <div key={c.slug} className="card p-8 flex flex-col hover:shadow-md transition-shadow">
               {(c.sample || c.draft) && <SampleBadge draft={c.draft} />}
               {c.kind === "illustrative" && <p className="text-center text-2xl font-serif font-bold text-gold mb-4">This could be you!</p>}
+              {c.image && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={c.image.src} alt={c.image.alt} className="w-full h-auto rounded-2xl mb-4" />
+              )}
               <p className="label mb-2">{[c.who, c.where].filter(Boolean).join(" · ")}</p>
               <h3 className="font-serif text-2xl font-bold mb-3">{c.headline}</h3>
               <div className="flex gap-6 flex-wrap mb-4">

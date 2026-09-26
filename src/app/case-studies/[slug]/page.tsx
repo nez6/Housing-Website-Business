@@ -22,6 +22,13 @@ export default async function CaseStudyPage({ params }: { params: Promise<{ slug
       )}
       <p className="label text-gold mt-8 mb-3">{[c.who, c.where].filter(Boolean).join(" · ")}</p>
       <h1 className="font-serif text-5xl font-bold leading-tight mb-10">{c.headline}</h1>
+      {c.image && (
+        <figure className="mb-10">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={c.image.src} alt={c.image.alt} className="w-full h-auto rounded-3xl" />
+          {c.image.caption && <figcaption className="text-xs text-stone-400 mt-2">{c.image.caption}</figcaption>}
+        </figure>
+      )}
 
       <div className="grid grid-cols-3 gap-4 mb-14">
         {c.results.map(r => (

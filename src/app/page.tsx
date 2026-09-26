@@ -2,7 +2,7 @@ import { getUser } from "@/lib/auth";
 import { foundersSeatsLeft } from "@/lib/founders";
 import { CaseStudies } from "@/components/SocialProof";
 import { MeetNatalie } from "@/components/AboutFounder";
-import { FinalCta, Footer, Hero, Nav, Offers, ProductSections, ProgramSection } from "@/components/landing/Sections";
+import { FinalCta, Footer, Hero, Nav, Offers, Paths, ProductSections, ProgramSection } from "@/components/landing/Sections";
 
 export default async function Landing() {
   const loggedIn = !!(await getUser());
@@ -11,6 +11,7 @@ export default async function Landing() {
     <main>
       <Nav loggedIn={loggedIn} />
       <Hero loggedIn={loggedIn} />
+      <Paths loggedIn={loggedIn} />
       <ProductSections loggedIn={loggedIn} />
       <Offers loggedIn={loggedIn} seatsLeft={seatsLeft} />
       <CaseStudies />

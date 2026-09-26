@@ -1,11 +1,16 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { requireProduct } from "@/lib/entitlements";
+import { hasAccess, requireProduct } from "@/lib/entitlements";
 import { prerequisites, startingTrack } from "@/lib/readiness";
-import { addBudgetItem, deleteBudgetItem, deleteBudgetLimit, setBudgetLimit } from "./actions";
+import { GROUPS, LINK, monthlyOf } from "@/lib/budget-builder";
+import { addBudgetItem, deleteBudgetItem } from "./actions";
+import { applySuggestion } from "./build/actions";
 
-const money = (n: number) => `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
+const PER_MONTH: Record<string, number> = { daily: 30, weekly: 52 / 12, monthly: 1, seasonal: 4 / 12, yearly: 1 / 12 };
+
+type Row = { key: string; name: string; expected: number | null; actual: number; period: "monthly" | "annual"; monthActual: number; note?: string; href?: string; suggest?: { amount: number; label: string; href: string } };
 
 export default async function BudgetPage({ searchParams }: { searchParams: Promise<{ tracker?: string }> }) {
   const user = await requireProduct("budget");
@@ -13,17 +18,63 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
   const profile = await db.budgetProfile.findUnique({ where: { userId: user.id } });
   // First visit: start with the plan (income, goals, home savings, prerequisites). "Skip" goes straight to the tracker.
   if (!profile && tracker !== "1") redirect("/app/budget/plan");
-  const [items, limits] = await Promise.all([
+  const now = new Date();
+  const month = now.toISOString().slice(0, 7), year = now.toISOString().slice(0, 4);
+  const [items, lines, subleases, rentIncome, homeTasks, wantItems, homeAccess] = await Promise.all([
     db.budgetItem.findMany({ where: { userId: user.id }, orderBy: [{ date: "desc" }, { createdAt: "desc" }] }),
-    db.budgetLimit.findMany({ where: { userId: user.id }, orderBy: { category: "asc" } }),
+    db.budgetLine.findMany({ where: { userId: user.id }, orderBy: { sort: "asc" } }),
+    db.sublease.findMany({ where: { userId: user.id, active: true }, include: { payments: { where: { month } } } }),
+    db.rentIncome.findMany({ where: { userId: user.id, date: { startsWith: month } } }),
+    db.homeTask.findMany({ where: { userId: user.id, cost: { not: null } }, select: { cost: true, frequency: true } }),
+    db.catalogItem.findMany({ where: { userId: user.id, type: "want", price: { not: null } }, select: { price: true } }),
+    hasAccess(user.id, "home"),
   ]);
   const sum = (type: string) => items.filter(i => i.type === type).reduce((s, i) => s + i.amount, 0);
   const income = sum("income"), expenses = sum("expense"), savings = sum("savings");
-  const categories = Array.from(new Set(items.map(i => i.category)));
-  const month = new Date().toISOString().slice(0, 7);
   const savedThisMonth = items.filter(i => i.type === "savings" && i.date.startsWith(month)).reduce((s, i) => s + i.amount, 0);
   const savingsTarget = profile ? profile.monthlyIncome * (profile.savePct / 100) : 0;
   const track = profile ? startingTrack(prerequisites(profile)) : null;
+  const takeHome = profile?.monthlyIncome ?? 0;
+
+  // What other tools suggest for a line.
+  const homeMonthly = homeTasks.reduce((s, t) => s + (t.cost ?? 0) * (PER_MONTH[t.frequency] ?? 1), 0);
+  const homeWantsTotal = wantItems.reduce((s, i) => s + (i.price ?? 0), 0);
+  const suggestions: Record<string, { amount: number; label: string; href: string } | undefined> = {
+    [LINK.homeUpkeep]: homeAccess && homeMonthly > 0 ? { amount: homeMonthly, label: "Home Manager", href: "/app/home" } : undefined,
+    [LINK.homeWants]: homeAccess && homeWantsTotal > 0 ? { amount: homeWantsTotal, label: "your Home Manager wants", href: "/app/home" } : undefined,
+    [LINK.homeFund]: profile && savingsTarget > 0 ? { amount: savingsTarget, label: "your plan", href: "/app/budget/plan" } : undefined,
+  };
+
+  const spent = (name: string, prefix: string) => items.filter(i => i.type !== "income" && i.category.toLowerCase() === name.toLowerCase() && i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
+  const lineNames = new Set(lines.map(l => l.name.toLowerCase()));
+  const rentPaid = subleases.filter(s => s.payments.length).reduce((s, x) => s + x.rent, 0);
+  const rentExpected = subleases.reduce((s, x) => s + x.rent, 0);
+  const rentalIncome = rentIncome.reduce((s, r) => s + r.amount, 0);
+
+  // Group -> parent -> rows. Housing also gets the room rent and rental income other tools know about.
+  const grouped = GROUPS.map(g => {
+    const parents = new Map<string, Row[]>();
+    for (const l of lines.filter(l => l.group === g.key)) {
+      const prefix = l.period === "annual" ? year : month;
+      const actual = spent(l.name, prefix);
+      const row: Row = { key: l.id, name: l.name, expected: l.expected, actual, period: l.period as "monthly" | "annual", monthActual: spent(l.name, month), suggest: suggestions[l.name] };
+      parents.set(l.parent, [...(parents.get(l.parent) ?? []), row]);
+    }
+    if (g.key === "needs") {
+      const housing = parents.get("Housing") ?? [];
+      if (subleases.length) housing.push({ key: "sub", name: "Room rentals (Sublease Manager)", expected: -rentExpected, actual: -rentPaid, monthActual: -rentPaid, period: "monthly", note: "Rent from roommates, subtracted from your housing cost", href: "/app/renter/subleases" });
+      if (rentalIncome > 0) housing.push({ key: "biz", name: "Rental income (House Hacking Business)", expected: null, actual: -rentalIncome, monthActual: -rentalIncome, period: "monthly", href: "/app/business" });
+      if (housing.length) parents.set("Housing", housing);
+    }
+    const rows = [...parents.values()].flat();
+    return {
+      ...g, parents: [...parents.entries()],
+      expected: rows.reduce((s, r) => s + (r.expected == null ? 0 : monthlyOf({ expected: r.expected, period: r.period })), 0),
+      actual: rows.reduce((s, r) => s + r.monthActual, 0),
+    };
+  });
+  const unbudgeted = items.filter(i => i.type !== "income" && i.date.startsWith(month) && !lineNames.has(i.category.toLowerCase())).reduce((s, i) => s + i.amount, 0);
+  const categories = Array.from(new Set([...lines.map(l => l.name), ...items.map(i => i.category)]));
 
   const cards = [
     ["Income", income, "text-emerald-600"],
@@ -36,7 +87,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
     <div className="space-y-10">
       <div>
         <h1 className="font-serif text-4xl font-bold mb-2">Budget Planner</h1>
-        <p className="text-stone-500">Income, spending limits and savings in one view.</p>
+        <p className="text-stone-500">Needs, wants and savings, connected to your home, your rentals and your plan.</p>
       </div>
 
       {profile ? (
@@ -68,63 +119,126 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
       <form action={addBudgetItem} className="card p-6 grid md:grid-cols-[130px_140px_1fr_1fr_150px_auto] gap-3">
         <select name="type" className="field"><option value="expense">Expense</option><option value="income">Income</option><option value="savings">Savings</option></select>
         <input name="amount" type="number" step="0.01" min="0.01" required placeholder="Amount" className="field" />
-        <input name="category" list="cats" required placeholder="Category" className="field" />
+        <input name="category" list="cats" required placeholder="Category (pick a budget line)" className="field" />
         <input name="description" placeholder="Note (optional)" className="field" />
-        <input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} className="field" />
+        <input name="date" type="date" defaultValue={now.toISOString().slice(0, 10)} className="field" />
         <button className="btn">Add</button>
         <datalist id="cats">{categories.map(c => <option key={c} value={c} />)}</datalist>
       </form>
 
-      <div className="grid lg:grid-cols-3 gap-8">
-        <section className="card p-8 lg:col-span-2">
-          <h2 className="font-serif text-xl font-bold mb-6">Spending vs limits</h2>
-          <div className="space-y-6">
-            {limits.map(l => {
-              const actual = items.filter(i => i.type === "expense" && i.category === l.category).reduce((s, i) => s + i.amount, 0);
-              const over = actual > l.amount;
-              return (
-                <div key={l.id}>
-                  <div className="flex justify-between text-sm mb-2">
-                    <span className="font-semibold">{l.category}</span>
-                    <span className="flex items-center gap-3 text-stone-400">
-                      <span><span className={over ? "font-bold text-rose-500" : "font-bold text-ink"}>{money(actual)}</span> / {money(l.amount)}</span>
-                      <form action={deleteBudgetLimit}><input type="hidden" name="id" value={l.id} /><button aria-label="Remove limit" className="hover:text-rose-500 cursor-pointer">✕</button></form>
-                    </span>
-                  </div>
-                  <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
-                    <div className={`h-full ${over ? "bg-rose-500" : "bg-gold"}`} style={{ width: `${Math.min((actual / l.amount) * 100, 100)}%` }} />
-                  </div>
-                </div>
-              );
-            })}
-            {limits.length === 0 && <p className="text-sm text-stone-400">No limits yet. Set one below.</p>}
+      <section className="card p-6 md:p-8">
+        <div className="flex items-start justify-between gap-4 flex-wrap mb-6">
+          <div><h2 className="font-serif text-2xl font-bold">This month&apos;s budget</h2><p className="text-sm text-stone-500">Expected max vs. what you&apos;ve actually spent, line by line.</p></div>
+          {lines.length > 0 && <Link href="/app/budget/build" className="btn-ghost !border !border-stone-200">Edit budget</Link>}
+        </div>
+        {lines.length === 0 ? (
+          <div className="rounded-2xl bg-stone-50 p-6 text-center">
+            <p className="font-serif text-xl font-bold mb-1">Decide what you want your money to do.</p>
+            <p className="text-sm text-stone-500 mb-4">{profile && profile.monthlyIncome > 0 ? "Pick a split, and we'll build your needs, wants and savings lines." : "Set up your plan first so we know your take-home pay."}</p>
+            <Link href={profile && profile.monthlyIncome > 0 ? "/app/budget/build" : "/app/budget/plan"} className="btn-gold">{profile && profile.monthlyIncome > 0 ? "Build my budget" : "Set up my plan"}</Link>
           </div>
-          <form action={setBudgetLimit} className="mt-8 flex gap-2 flex-wrap">
-            <input name="category" list="cats" required placeholder="Category" className="field !w-auto flex-1" />
-            <input name="amount" type="number" step="0.01" min="0.01" required placeholder="Monthly limit" className="field !w-auto flex-1" />
-            <button className="btn">Set limit</button>
-          </form>
-        </section>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[640px]">
+              <thead><tr className="text-left label"><th className="pb-3">Category</th><th className="pb-3 text-right">Expected max</th><th className="pb-3 text-right">Actual</th><th className="pb-3 text-right">Left</th><th className="pb-3 text-right">% of take-home</th></tr></thead>
+              <tbody>
+                {grouped.map(g => (
+                  <GroupRows key={g.key} label={g.label} parents={g.parents} expected={g.expected} actual={g.actual} takeHome={takeHome} />
+                ))}
+                {unbudgeted > 0 && <tr className="border-t border-stone-100"><td className="py-3 text-stone-500" colSpan={2}>Unbudgeted spending this month (no matching line)</td><td className="py-3 text-right font-semibold text-rose-500">{money(unbudgeted)}</td><td colSpan={2} /></tr>}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
-        <section className="card p-8">
-          <h2 className="font-serif text-xl font-bold mb-6">Recent activity</h2>
-          <ul className="space-y-4">
-            {items.slice(0, 12).map(i => (
-              <li key={i.id} className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">{i.category}</p>
-                  <p className="text-[11px] text-stone-400 truncate">{i.date}{i.description ? ` · ${i.description}` : ""}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <p className={`text-sm font-bold ${i.type === "income" ? "text-emerald-600" : i.type === "savings" ? "text-indigo-600" : "text-rose-600"}`}>{i.type === "income" ? "+" : "-"}{money(i.amount)}</p>
-                  <form action={deleteBudgetItem}><input type="hidden" name="id" value={i.id} /><button aria-label="Delete entry" className="text-stone-300 hover:text-rose-500 text-sm cursor-pointer">✕</button></form>
-                </div>
-              </li>
-            ))}
-            {items.length === 0 && <p className="text-sm text-stone-400">Nothing yet. Add your first entry above.</p>}
-          </ul>
-        </section>
-      </div>
+      <section className="card p-8">
+        <h2 className="font-serif text-xl font-bold mb-6">Recent activity</h2>
+        <ul className="space-y-4">
+          {items.slice(0, 12).map(i => (
+            <li key={i.id} className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold truncate">{i.category}</p>
+                <p className="text-[11px] text-stone-400 truncate">{i.date}{i.description ? ` · ${i.description}` : ""}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <p className={`text-sm font-bold ${i.type === "income" ? "text-emerald-600" : i.type === "savings" ? "text-indigo-600" : "text-rose-600"}`}>{i.type === "income" ? "+" : "-"}{money(i.amount)}</p>
+                <form action={deleteBudgetItem}><input type="hidden" name="id" value={i.id} /><button aria-label="Delete entry" className="text-stone-300 hover:text-rose-500 text-sm cursor-pointer">✕</button></form>
+              </div>
+            </li>
+          ))}
+          {items.length === 0 && <p className="text-sm text-stone-400">Nothing yet. Add your first entry above.</p>}
+        </ul>
+      </section>
     </div>
+  );
+}
+
+const left = (expected: number, actual: number) => expected - actual;
+const Left = ({ v }: { v: number }) => <span className={v < 0 ? "text-rose-500 font-semibold" : "text-emerald-600"}>{v < 0 ? "-" : ""}{money(Math.abs(v))}</span>;
+
+function GroupRows({ label, parents, expected, actual, takeHome }: { label: string; parents: [string, Row[]][]; expected: number; actual: number; takeHome: number }) {
+  return (
+    <>
+      <tr className="bg-stone-50"><td className="py-3 px-3 font-serif text-lg font-bold">{label}</td><td className="py-3 text-right font-bold">{money(expected)}</td><td className="py-3 text-right font-bold">{money(actual)}</td><td className="py-3 text-right font-bold"><Left v={left(expected, actual)} /></td><td className="py-3 pr-3 text-right font-bold">{takeHome ? `${((expected / takeHome) * 100).toFixed(0)}%` : ""}</td></tr>
+      {parents.map(([parent, rows]) => {
+        const pExp = rows.reduce((s, r) => s + (r.expected == null ? 0 : monthlyOf({ expected: r.expected, period: r.period })), 0);
+        const pAct = rows.reduce((s, r) => s + r.monthActual, 0);
+        const single = rows.length === 1 && rows[0].name === parent;
+        return (
+          <RowsBlock key={parent} parent={parent} rows={single ? [] : rows} single={single ? rows[0] : null} pExp={pExp} pAct={pAct} takeHome={takeHome} />
+        );
+      })}
+    </>
+  );
+}
+
+function RowsBlock({ parent, rows, single, pExp, pAct, takeHome }: { parent: string; rows: Row[]; single: Row | null; pExp: number; pAct: number; takeHome: number }) {
+  const head = single ?? null;
+  return (
+    <>
+      <tr className="border-t border-stone-100"><td className="pt-3 pb-1 pl-3 font-semibold">{head ? <RowName r={head} /> : parent}</td><td className="pt-3 pb-1 text-right font-semibold">{head ? Exp(head) : money(pExp)}</td><td className="pt-3 pb-1 text-right font-semibold">{head ? Act(head) : money(pAct)}</td><td className="pt-3 pb-1 text-right"><Left v={head ? rowLeft(head) : left(pExp, pAct)} /></td><td className="pt-3 pb-1 pr-3 text-right text-stone-400">{takeHome ? `${((pExp / takeHome) * 100).toFixed(1)}%` : ""}</td></tr>
+      {head?.suggest && <Suggest r={head} />}
+      {rows.map(r => (
+        <RowFragment key={r.key} r={r} takeHome={takeHome} />
+      ))}
+    </>
+  );
+}
+
+const rowLeft = (r: Row) => (r.expected == null ? 0 : left(r.expected, r.actual));
+const Exp = (r: Row) => (r.expected == null ? "—" : `${r.expected < 0 ? "-" : ""}${money(Math.abs(r.expected))}${r.period === "annual" ? "/yr" : ""}`);
+const Act = (r: Row) => `${r.actual < 0 ? "-" : ""}${money(Math.abs(r.actual))}${r.period === "annual" ? " YTD" : ""}`;
+
+function RowName({ r }: { r: Row }) {
+  return <>{r.href ? <Link href={r.href} className="underline decoration-dotted">{r.name}</Link> : r.name}</>;
+}
+
+function Suggest({ r }: { r: Row }) {
+  if (!r.suggest) return null;
+  return (
+    <tr><td colSpan={5} className="pl-8 pb-2 text-xs text-stone-500">
+      <form action={applySuggestion} className="flex items-center gap-2 flex-wrap">
+        <input type="hidden" name="name" value={r.name} /><input type="hidden" name="amount" value={r.suggest.amount} />
+        Suggested {money(r.suggest.amount)}{r.period === "annual" ? "/yr" : "/mo"} from <Link href={r.suggest.href} className="underline">{r.suggest.label}</Link>.
+        <button className="btn-ghost !py-0.5 !px-2 text-xs !border !border-stone-200">Use it</button>
+      </form>
+    </td></tr>
+  );
+}
+
+function RowFragment({ r, takeHome }: { r: Row; takeHome: number }) {
+  const monthlyExp = r.expected == null ? 0 : monthlyOf({ expected: r.expected, period: r.period });
+  return (
+    <>
+      <tr>
+        <td className="py-1.5 pl-8 text-stone-700"><RowName r={r} />{r.note && <span className="block text-[11px] text-stone-400">{r.note}</span>}</td>
+        <td className="py-1.5 text-right">{Exp(r)}</td>
+        <td className="py-1.5 text-right">{Act(r)}</td>
+        <td className="py-1.5 text-right"><Left v={rowLeft(r)} /></td>
+        <td className="py-1.5 pr-3 text-right text-stone-400">{takeHome && r.expected != null ? `${((monthlyExp / takeHome) * 100).toFixed(1)}%` : ""}</td>
+      </tr>
+      <Suggest r={r} />
+    </>
   );
 }

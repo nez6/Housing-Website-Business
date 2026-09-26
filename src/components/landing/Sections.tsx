@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { PATHS } from "@/lib/paths";
 import { PRODUCTS, PRODUCT_KEYS, priceLabel } from "@/lib/products";
 import { ACCENT, JOURNEY, offerHref, productHref } from "@/lib/landing";
 import { OFFERS, FOUNDERS_SEATS, monthlyAllFive, monthsToBreakEven, offerPrice } from "@/lib/offers";
@@ -16,6 +17,8 @@ export function Nav({ loggedIn }: { loggedIn: boolean }) {
         <Link href="/" className="font-serif text-base sm:text-lg font-bold whitespace-nowrap">The Future House Hackers</Link>
         <nav className="hidden lg:flex items-center gap-1">
           {order.map(k => <a key={k} href={`/#${k}`} className="btn-ghost">{NAV_LABEL[k]}</a>)}
+          <Link href="/free-test" className="btn-ghost">Free value test</Link>
+          <a href="/#paths" className="btn-ghost">Two paths</a>
           <Link href="/planner" className="btn-ghost">Free planner</Link>
           <a href="/#pricing" className="btn-ghost">Pricing</a>
         </nav>
@@ -50,6 +53,35 @@ function HeroJourney({ loggedIn }: { loggedIn: boolean }) {
         </ol>
       </div>
     </div>
+  );
+}
+
+// Two paths, one product: rent to own, and own to house hack.
+export function Paths({ loggedIn }: { loggedIn: boolean }) {
+  return (
+    <section id="paths" className="scroll-mt-16 bg-white border-y border-stone-200">
+      <div className="max-w-6xl mx-auto px-6 py-24">
+        <p className="label text-gold mb-3 text-center">Two paths</p>
+        <h2 className="font-serif text-4xl md:text-5xl font-bold text-center mb-4">Where are you starting?</h2>
+        <p className="text-center text-stone-500 mb-14 max-w-2xl mx-auto">Whether you rent today or already own, there&apos;s a clear path with the tools and steps in the right order.</p>
+        <div className="grid md:grid-cols-2 gap-6">
+          {Object.values(PATHS).map((p, i) => (
+            <div key={p.key} className="card p-8 flex flex-col">
+              <p className="label text-gold mb-2">Path {i + 1}</p>
+              <h3 className="font-serif text-3xl font-bold mb-2">{p.label}</h3>
+              <p className="font-semibold mb-1">{p.who}</p>
+              <p className="text-sm text-stone-500 mb-6">{p.goal}</p>
+              <ol className="space-y-3 flex-1 mb-8">
+                {p.steps.map((s, n) => (
+                  <li key={s.key} className="flex gap-3 text-sm"><span className="font-serif font-bold text-gold w-5 shrink-0">{n + 1}</span><span><span className="font-semibold">{s.title}.</span> <span className="text-stone-500">{s.body}</span></span></li>
+                ))}
+              </ol>
+              <Link href={loggedIn ? p.hub : `/signup?next=${p.hub}`} className="btn w-full">{i === 0 ? "Start renting to owning" : "Start house hacking"}</Link>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 

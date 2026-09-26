@@ -4,6 +4,7 @@ import { requireRenter } from "@/lib/entitlements";
 import { getSeries, latest } from "@/lib/fred";
 import { ASSUMPTIONS, dti, houseCosts, monthsToReach } from "@/lib/readiness";
 import { weightedScore } from "@/lib/matrix";
+import { STATES } from "@/lib/markets";
 import { addHome, deleteHome, setHomeStatus } from "./actions";
 
 const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
@@ -44,6 +45,11 @@ export default async function GoalHomesPage() {
           <input name="bedrooms" type="number" min={0} placeholder="Beds" className="field" />
           <input name="baths" type="number" min={0} step="0.5" placeholder="Baths" className="field" />
         </div>
+        <div className="grid md:grid-cols-[1fr_100px_1fr] gap-3">
+          <input name="city" maxLength={80} placeholder="City (for weather and crime data)" className="field" />
+          <select name="state" defaultValue="" className="field"><option value="">State</option>{STATES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
+          <input name="features" maxLength={300} placeholder="Key features: fireplace, backyard, home office, garage..." className="field" />
+        </div>
         <div className="grid md:grid-cols-[1fr_1fr_auto] gap-3">
           <input name="url" type="url" placeholder="Listing link (optional)" className="field" />
           <input name="notes" maxLength={300} placeholder="Notes: rooms to rent out, must-haves..." className="field" />
@@ -82,6 +88,7 @@ export default async function GoalHomesPage() {
                     <select name="status" defaultValue={h.status} className="text-xs px-2 py-1.5 rounded-lg bg-stone-50 border border-stone-200">{STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                     <button className="btn-ghost !py-1 !px-2 text-xs">Set</button>
                   </form>
+                  {h.state && <Link href={`/app/renter/homes/${h.id}`} className="text-xs font-semibold text-gold">Insurance, crime, weather & story →</Link>}
                   {h.url && <a href={h.url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-gold">Listing ↗</a>}
                   <form action={deleteHome} className="ml-auto"><input type="hidden" name="id" value={h.id} /><button aria-label={`Remove ${h.name}`} className="text-stone-300 hover:text-rose-500 text-sm cursor-pointer">✕</button></form>
                 </div>

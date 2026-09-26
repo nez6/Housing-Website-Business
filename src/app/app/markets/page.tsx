@@ -28,6 +28,7 @@ export default async function MarketsPage({ searchParams }: { searchParams: Prom
       {tab === "macro" && <Macro />}
       {tab === "personal" && <Personal />}
       {tab === "housing" && <Housing p={p} />}
+      <p className="text-sm bg-stone-50 rounded-xl px-4 py-3">Have a specific address in mind? <Link href="/app/renter/homes" className="underline font-semibold">Add it as a goal home</Link> to see its insurance estimate, crime data, seasonal weather and a picture of life there.</p>
       <p className="text-xs text-stone-400">Source: Federal Reserve Bank of St. Louis, FRED. Data is cached for 24 hours. For education only, not investment advice.</p>
     </div>
   );

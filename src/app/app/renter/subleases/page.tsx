@@ -29,6 +29,7 @@ export default async function SubleasePage() {
         <Link href="/app/renter" className="text-xs text-stone-400 hover:text-ink">← Renter to Homeowner</Link>
         <h1 className="font-serif text-4xl font-bold mt-2 mb-2">Sublease manager</h1>
         <p className="text-stone-500 max-w-2xl">Rent out a room the right way, keep track of who owes what, and see how much faster your down payment grows.</p>
+        <p className="text-xs text-stone-400 mt-1">Rooms you rent here show in your <Link href="/app/budget" className="underline">Budget Planner</Link>, subtracted from your housing cost, the way roommate rent does in a budget sheet.</p>
       </div>
 
       <section className="card p-8">

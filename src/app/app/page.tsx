@@ -7,6 +7,10 @@ import { ALL_LESSONS } from "@/lib/course";
 import { SubscribeButton } from "@/components/SubscribeButton";
 import { db } from "@/lib/db";
 import { OFFERS, offerPrice } from "@/lib/offers";
+import { PATHS, isPathKey } from "@/lib/paths";
+import { pathStatus } from "@/lib/path-status";
+import { PathHub } from "@/components/PathHub";
+import { chooseStartingPoint } from "./path-actions";
 
 // The dashboard adapts to what the member bought:
 //   Program  -> everything below, plus the Program area
@@ -33,6 +37,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const houseTasks = has("house") ? await db.houseTask.findMany({ where: { userId: user.id }, select: { done: true } }) : [];
   const housePct = houseTasks.length ? Math.round((houseTasks.filter(t => t.done).length / houseTasks.length) * 100) : 0;
 
+  const chosen = isPathKey(user.startingPoint) ? user.startingPoint : null;
+  const pathInfo = chosen ? await pathStatus(user.id, chosen) : null;
   const myTools = JOURNEY.filter(j => has(j.key));
   const addOns = JOURNEY.filter(j => !has(j.key));
   const plan = hasProgram ? "House Hacker Program" : hasFounders ? "Founders Deal" : courseAccess && !myTools.length ? "Course" : myTools.length ? "Tools" : null;
@@ -60,8 +66,35 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       )}
       {unlockAll && <p className="text-xs text-amber-700">DEV_UNLOCK_ALL is on: paywalls are bypassed locally.</p>}
 
-      {/* What to do next: the course lesson if they have the course, otherwise their first tool, otherwise the free planner. */}
-      {nextLesson ? (
+      {!chosen && (
+        <section>
+          <h2 className="font-serif text-2xl font-bold mb-1">Where are you starting?</h2>
+          <p className="text-sm text-stone-500 mb-4">Pick your path. You can switch any time.</p>
+          <div className="grid md:grid-cols-2 gap-4">
+            {Object.values(PATHS).map(p => (
+              <form key={p.key} action={chooseStartingPoint} className="card p-6 flex flex-col">
+                <input type="hidden" name="path" value={p.key} />
+                <p className="label text-gold mb-1">{p.short}</p>
+                <p className="font-serif text-2xl font-bold mb-1">{p.who}</p>
+                <p className="text-sm text-stone-500 flex-1 mb-4">{p.goal}</p>
+                <button className="btn">Start this path</button>
+              </form>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* What to do next: the next open step on their path, else the course lesson, else their first tool, else the free planner. */}
+      {pathInfo?.next ? (
+        <div className="card p-8 bg-panel text-white !border-0 flex items-center justify-between gap-6 flex-wrap">
+          <div>
+            <p className="label !text-amber-300 mb-2">Your next step · {PATHS[chosen!].short} · {pathInfo.completed} of {pathInfo.steps.length} done</p>
+            <p className="font-serif text-3xl font-bold mb-1">{pathInfo.next.title}</p>
+            <p className="text-stone-300 text-sm">{pathInfo.next.body}</p>
+          </div>
+          <Link href={pathInfo.next.links[0].href} className="btn-gold">{pathInfo.next.links[0].label} →</Link>
+        </div>
+      ) : nextLesson ? (
         <div className="card p-8 bg-panel text-white !border-0 flex items-center justify-between gap-6 flex-wrap">
           <div>
             <p className="label !text-amber-300 mb-2">Your next step · {doneLessons.size} of {ALL_LESSONS.length} lessons done</p>
@@ -152,8 +185,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       )}
 
+      {chosen && (
+        <>
+          <PathHub userId={user.id} pathKey={chosen} />
+          <p className="text-sm text-stone-500">Looking for the other path? <Link href={PATHS[chosen === "renter" ? "owner" : "renter"].hub} className="text-gold font-semibold">{PATHS[chosen === "renter" ? "owner" : "renter"].label}</Link>.</p>
+        </>
+      )}
+
       {/* Their tools */}
-      {myTools.length > 0 && (
+      {myTools.length > 0 && !chosen && (
         <section>
           <h2 className="font-serif text-2xl font-bold mb-4">Your tools</h2>
           <ol className="space-y-3">

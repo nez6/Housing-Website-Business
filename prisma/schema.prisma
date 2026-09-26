@@ -15,6 +15,7 @@ model User {
   name             String?
   passwordHash     String
   stripeCustomerId String?        @unique
+  startingPoint    String?        // "renter" | "owner": which path they chose on the dashboard
   createdAt        DateTime       @default(now())
   subscriptions    Subscription[]
   houseTasks       HouseTask[]
@@ -30,6 +31,7 @@ model User {
   budgetProfile    BudgetProfile?
   renterProfile    RenterProfile?
   visionItems      VisionItem[]
+  budgetLines      BudgetLine[]
   subleases        Sublease[]
 }
 
@@ -64,6 +66,7 @@ model HomeTask {
   area      String
   title     String
   frequency String  @default("weekly")
+  cost      Float?  // what it costs each time it is done (feeds the Budget Planner)
   done      Boolean @default(false)
   user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -76,6 +79,7 @@ model CatalogItem {
   category String
   name     String
   type     String // "have" | "want"
+  price    Float? // what it costs, or would cost (feeds the Budget Planner)
   user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
@@ -205,6 +209,9 @@ model Place {
   baths       Float?
   url         String?  // listing link
   status      String   @default("dreaming") // dreaming | touring | offer | passed
+  city        String?
+  state       String?  // 2-letter code, for insurance, crime and weather lookups
+  features    String?  // comma-separated key features the buyer typed, e.g. "fireplace, big yard, home office"
   notes       String?
   createdAt   DateTime     @default(now())
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -304,4 +311,21 @@ model SubleasePayment {
   sublease   Sublease @relation(fields: [subleaseId], references: [id], onDelete: Cascade)
 
   @@unique([subleaseId, month])
+}
+
+// One line of the monthly budget (Needs / Wants / Savings), modeled on the planning sheet.
+// Transactions (BudgetItem) count toward a line when their category equals the line's name.
+model BudgetLine {
+  id       String @id @default(cuid())
+  userId   String
+  group    String // needs | wants | savings
+  parent   String @default("") // heading the line sits under, e.g. "Utilities"
+  name     String
+  expected Float  @default(0)   // the max for the period below
+  period   String @default("monthly") // monthly | annual
+  sort     Int    @default(0)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, name])
+  @@index([userId])
 }

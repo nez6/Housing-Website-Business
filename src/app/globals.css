@@ -64,3 +64,139 @@ body {
   .btn-ghost { @apply whitespace-nowrap inline-flex items-center justify-center px-4 py-2 rounded-full text-sm font-medium text-stone-500 hover:text-ink transition-colors cursor-pointer; }
   .label { @apply text-[11px] font-semibold text-stone-400 uppercase tracking-widest; }
 }
+
+/* --- Home catalog: soft 3D "clay" pieces. --accent is set per category/room inline. ---
+   Colors mix the accent into --surface, so the same rules work in light and dark themes. */
+:root { --clay-hi: rgba(255, 255, 255, 0.9); --clay-drop: rgba(60, 40, 20, 0.28); }
+html[data-theme="dark"] { --clay-hi: rgba(255, 255, 255, 0.07); --clay-drop: rgba(0, 0, 0, 0.55); }
+
+.clay-house {
+  border-radius: 2rem;
+  background: linear-gradient(165deg, var(--surface) 0%, color-mix(in srgb, var(--accent) 10%, var(--surface)) 100%);
+  box-shadow:
+    inset 0 2px 1px var(--clay-hi),
+    inset 0 -10px 20px color-mix(in srgb, var(--accent) 8%, transparent),
+    0 7px 0 color-mix(in srgb, var(--accent) 22%, var(--surface)),
+    0 24px 40px -20px var(--clay-drop);
+}
+
+.clay-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 0.25rem;
+  padding: 0.85rem 0.5rem 0.7rem;
+  border-radius: 1.4rem;
+  cursor: pointer;
+  background: linear-gradient(160deg, var(--surface) -30%, color-mix(in srgb, var(--accent) 22%, var(--surface)) 70%);
+  box-shadow:
+    inset 0 2px 1px var(--clay-hi),
+    inset 0 -6px 12px color-mix(in srgb, var(--accent) 10%, transparent),
+    0 5px 0 color-mix(in srgb, var(--accent) 45%, var(--surface)),
+    0 14px 22px -12px var(--clay-drop);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s;
+}
+.clay-tile:hover { transform: translateY(-4px); }
+.clay-tile:active { transform: translateY(3px); box-shadow: inset 0 2px 1px var(--clay-hi), 0 2px 0 color-mix(in srgb, var(--accent) 45%, var(--surface)), 0 6px 10px -6px var(--clay-drop); }
+.clay-tile-active {
+  box-shadow:
+    inset 0 2px 1px var(--clay-hi),
+    0 5px 0 color-mix(in srgb, var(--accent) 45%, var(--surface)),
+    0 0 0 3px var(--surface),
+    0 0 0 6px var(--color-gold),
+    0 16px 26px -12px var(--clay-drop);
+}
+
+.clay-emoji { display: inline-block; filter: drop-shadow(0 5px 3px rgba(40, 25, 10, 0.28)); transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.clay-tile:hover .clay-emoji, .clay-card:hover .clay-bubble .clay-emoji { transform: translateY(-4px) rotate(-8deg) scale(1.12); }
+
+.clay-card {
+  border-radius: 1.9rem;
+  background: linear-gradient(165deg, var(--surface) -10%, color-mix(in srgb, var(--accent) 14%, var(--surface)) 75%);
+  box-shadow:
+    inset 0 2px 1px var(--clay-hi),
+    inset 0 -10px 20px color-mix(in srgb, var(--accent) 8%, transparent),
+    0 7px 0 color-mix(in srgb, var(--accent) 28%, var(--surface)),
+    0 22px 34px -16px color-mix(in srgb, var(--accent) 35%, var(--clay-drop));
+}
+
+/* Cards lean gently toward the mouse (see TiltCard) */
+.tilt { transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.25s ease-out; }
+
+.clay-bubble {
+  border-radius: 1.1rem;
+  background: linear-gradient(160deg, var(--surface) 0%, color-mix(in srgb, var(--accent) 22%, var(--surface)) 100%);
+  box-shadow:
+    inset 0 2px 1px var(--clay-hi),
+    0 4px 0 color-mix(in srgb, var(--accent) 35%, var(--surface)),
+    0 8px 14px -6px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.clay-toggle, .clay-well {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  box-shadow: inset 0 2px 6px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.clay-toggle { display: flex; padding: 4px; }
+.clay-well { border-radius: 1.25rem; }
+
+.clay-chip {
+  background: var(--surface);
+  border-radius: 999px;
+  box-shadow:
+    inset 0 1px 0 var(--clay-hi),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.05),
+    0 3px 0 color-mix(in srgb, var(--accent, #a8a29e) 32%, var(--surface)),
+    0 7px 10px -6px var(--clay-drop);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.clay-chip:hover { transform: translateY(-2px); }
+.clay-chip:active { transform: translateY(2px); box-shadow: inset 0 1px 0 var(--clay-hi), 0 1px 0 color-mix(in srgb, var(--accent, #a8a29e) 32%, var(--surface)), 0 3px 6px -4px var(--clay-drop); }
+.clay-chip-want {
+  background: linear-gradient(160deg, var(--surface) 0%, color-mix(in srgb, var(--color-gold) 12%, var(--surface)) 100%);
+  outline: 1.5px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -3px;
+}
+
+.clay-ghost {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  font-size: 11px; font-weight: 700;
+  cursor: pointer;
+  color: var(--accent, #78716c);
+  background: color-mix(in srgb, var(--accent, #78716c) 8%, transparent);
+  border: 1.5px dashed color-mix(in srgb, var(--accent, #78716c) 40%, transparent);
+  transition: background 0.15s, transform 0.15s;
+}
+.clay-ghost:hover { background: color-mix(in srgb, var(--accent, #78716c) 16%, transparent); transform: translateY(-1px); }
+
+/* the little shelf items sit on */
+.shelf-plank {
+  height: 9px;
+  border-radius: 5px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--accent) 28%, var(--surface)), color-mix(in srgb, var(--accent) 45%, var(--surface)));
+  box-shadow: inset 0 1px 0 var(--clay-hi), 0 5px 8px -3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+@keyframes clay-pop { from { opacity: 0; transform: translateY(-10px) scale(0.6); } }
+@keyframes clay-rise { from { opacity: 0; transform: translateY(16px) scale(0.97); } }
+.clay-pop { animation: clay-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.clay-rise { animation: clay-rise 0.25s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tilt, .clay-tile, .clay-chip, .clay-ghost, .clay-emoji { transition: none; transform: none !important; }
+  .clay-pop, .clay-rise { animation: none; }
+}
+
+/* Empty spots that invite adding: the "Add a room" tile and the "add a category" slot */
+.clay-tile-new, .clay-slot {
+  border-radius: 1.4rem;
+  border: 2px dashed color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  color: var(--accent);
+}
+.clay-slot { border-radius: 1.9rem; }
+.clay-tile-new {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem;
+  padding: 0.85rem 0.5rem; cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s;
+}
+.clay-tile-new:hover { transform: translateY(-4px); background: color-mix(in srgb, var(--accent) 12%, transparent); }

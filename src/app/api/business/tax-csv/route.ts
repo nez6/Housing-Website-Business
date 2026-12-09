@@ -4,7 +4,12 @@ import { db } from "@/lib/db";
 import { hasAccess } from "@/lib/entitlements";
 import { computeTax, defaultStandard } from "@/lib/tax";
 
-const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+// Vendor names are user/bank text: prefix formula characters so Excel/Sheets don't execute them.
+const cell = (v: string | number) => {
+  let s = String(v);
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+};
 const r2 = (n: number) => n.toFixed(2);
 
 export async function GET(req: NextRequest) {

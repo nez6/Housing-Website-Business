@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { groupShares, paycheckSavingsLine } from "@/lib/budget-builder";
 import { db } from "@/lib/db";
 import { requireProduct } from "@/lib/entitlements";
 
@@ -42,4 +44,26 @@ export async function deleteBudgetLimit(formData: FormData) {
   const user = await requireProduct("budget");
   await db.budgetLimit.deleteMany({ where: { id: str(formData, "id"), userId: user.id } });
   done();
+}
+
+// "Got paid?": logs the paycheck as income and, if ticked, the transfer to savings in the same step.
+export async function logPaycheck(formData: FormData) {
+  const user = await requireProduct("budget");
+  const amount = Math.round(parseFloat(str(formData, "amount")) * 100) / 100;
+  const job = str(formData, "job").slice(0, 60) || "Paycheck";
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(str(formData, "date")) ? str(formData, "date") : new Date().toISOString().slice(0, 10);
+  if (!(amount > 0 && amount < 1_000_000)) redirect("/app/budget?tracker=1");
+  const [lines, profile] = await Promise.all([
+    db.budgetLine.findMany({ where: { userId: user.id } }),
+    db.budgetProfile.findUnique({ where: { userId: user.id } }),
+  ]);
+  const shares = groupShares(lines);
+  const savePct = shares ? shares.savings * 100 : profile?.savePct ?? 20;
+  const toSave = Math.round(amount * (savePct / 100) * 100) / 100;
+  await db.budgetItem.create({ data: { userId: user.id, type: "income", amount, category: job, date, description: "Paycheck" } });
+  if (formData.get("save") === "on" && toSave > 0) {
+    await db.budgetItem.create({ data: { userId: user.id, type: "savings", amount: toSave, category: paycheckSavingsLine(lines), date, description: `From ${job} paycheck` } });
+  }
+  done();
+  redirect(`/app/budget?tracker=1&paid=${amount}&job=${encodeURIComponent(job)}${formData.get("save") === "on" ? "&saved=1" : ""}`);
 }

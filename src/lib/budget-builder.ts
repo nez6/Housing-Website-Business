@@ -96,3 +96,17 @@ export function allocate(monthlyIncome: number, pct: Record<Group, number>, defs
 
 // Monthly equivalent of a line's expected amount (annual lines count one twelfth).
 export const monthlyOf = (l: { expected: number; period: string }) => (l.period === "annual" ? l.expected / 12 : l.expected);
+
+// Share of the monthly budget each group gets (0–1), from the built lines. Null until a budget is built.
+export function groupShares(lines: { group: string; expected: number; period: string }[]): Record<Group, number> | null {
+  const t = { needs: 0, wants: 0, savings: 0 } as Record<Group, number>;
+  for (const l of lines) if (l.group in t && l.expected > 0) t[l.group as Group] += monthlyOf(l);
+  const total = t.needs + t.wants + t.savings;
+  return total > 0 ? { needs: t.needs / total, wants: t.wants / total, savings: t.savings / total } : null;
+}
+
+// The savings line a paycheck's savings transfer is logged to: the emergency fund first, since that's step one.
+export const paycheckSavingsLine = (lines: { group: string; name: string }[]) =>
+  lines.find(l => l.group === "savings" && /emergency|high-yield/i.test(l.name))?.name ??
+  lines.find(l => l.group === "savings")?.name ??
+  "High-yield savings";

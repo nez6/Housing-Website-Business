@@ -2,9 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { hasAccess, requireProduct } from "@/lib/entitlements";
-import { prerequisites, startingTrack } from "@/lib/readiness";
-import { GROUPS, LINK, monthlyOf } from "@/lib/budget-builder";
-import { addBudgetItem, deleteBudgetItem } from "./actions";
+import { ASSUMPTIONS, prerequisites, startingTrack } from "@/lib/readiness";
+import { GROUPS, LINK, groupShares, monthlyOf, paycheckSavingsLine } from "@/lib/budget-builder";
+import { addBudgetItem, deleteBudgetItem, logPaycheck } from "./actions";
 import { applySuggestion } from "./build/actions";
 
 const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
@@ -12,9 +12,9 @@ const PER_MONTH: Record<string, number> = { daily: 30, weekly: 52 / 12, monthly:
 
 type Row = { key: string; name: string; expected: number | null; actual: number; period: "monthly" | "annual"; monthActual: number; note?: string; href?: string; suggest?: { amount: number; label: string; href: string } };
 
-export default async function BudgetPage({ searchParams }: { searchParams: Promise<{ tracker?: string }> }) {
+export default async function BudgetPage({ searchParams }: { searchParams: Promise<{ tracker?: string; paid?: string; job?: string; saved?: string }> }) {
   const user = await requireProduct("budget");
-  const { tracker } = await searchParams;
+  const { tracker, paid, job, saved } = await searchParams;
   const profile = await db.budgetProfile.findUnique({ where: { userId: user.id } });
   // First visit: start with the plan (income, goals, home savings, prerequisites). "Skip" goes straight to the tracker.
   if (!profile && tracker !== "1") redirect("/app/budget/plan");
@@ -74,6 +74,20 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
     };
   });
   const unbudgeted = items.filter(i => i.type !== "income" && i.date.startsWith(month) && !lineNames.has(i.category.toLowerCase())).reduce((s, i) => s + i.amount, 0);
+  // Paychecks: income this month by job (no budget built yet: split the non-savings part 50/30 like the classic rule), and how a paycheck splits under their budget.
+  const shares = groupShares(lines) ?? (profile ? { needs: (100 - profile.savePct) * 0.625 / 100, wants: (100 - profile.savePct) * 0.375 / 100, savings: profile.savePct / 100 } : null);
+  const byJob = new Map<string, number>();
+  for (const i of items) if (i.type === "income" && i.date.startsWith(month)) byJob.set(i.category, (byJob.get(i.category) ?? 0) + i.amount);
+  const jobs = Array.from(new Set(items.filter(i => i.type === "income").map(i => i.category)));
+  const incomeThisMonth = [...byJob.values()].reduce((a, b) => a + b, 0);
+  const paidAmt = parseFloat(paid ?? "");
+  const savingsLine = paycheckSavingsLine(lines);
+  const steps = [
+    { done: !!profile, label: "Tell us your income and savings", href: "/app/budget/plan" },
+    { done: lines.length > 0, label: "Build your monthly budget", href: "/app/budget/build" },
+    { done: !!profile?.hasHysa, label: "Find a high-yield savings account", href: "/app/budget/savings" },
+    { done: items.some(i => i.type === "income"), label: "Log your first paycheck", href: "#got-paid" },
+  ];
   const categories = Array.from(new Set([...lines.map(l => l.name), ...items.map(i => i.category)]));
 
   const cards = [
@@ -88,6 +102,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
       <div>
         <h1 className="font-serif text-4xl font-bold mb-2">Budget Planner</h1>
         <p className="text-stone-500">Needs, wants and savings, connected to your home, your rentals and your plan.</p>
+        <div className="flex gap-2 mt-4 flex-wrap"><Link href="/app/budget/savings" className="btn-ghost !border !border-stone-200">High-yield savings finder</Link><Link href="/app/budget/plan" className="btn-ghost !border !border-stone-200">My plan</Link></div>
       </div>
 
       {profile ? (
@@ -107,6 +122,66 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
         </div>
       )}
 
+      {steps.some(st => !st.done) && (
+        <section className="card p-6">
+          <p className="label text-gold mb-3">Getting started: {steps.filter(st => st.done).length} of {steps.length} done</p>
+          <ol className="grid sm:grid-cols-2 gap-2 text-sm">
+            {steps.map((st, i) => (
+              <li key={st.label}>
+                <Link href={st.href} className={`flex items-center gap-3 rounded-xl px-3 py-2 ${st.done ? "text-stone-400" : "bg-stone-50 hover:bg-stone-100 font-semibold"}`}>
+                  <span className={`w-6 h-6 shrink-0 rounded-full grid place-items-center text-xs ${st.done ? "bg-emerald-100 text-emerald-700" : "border border-stone-300"}`}>{st.done ? "✓" : i + 1}</span>
+                  <span className={st.done ? "line-through" : ""}>{st.label}</span>
+                </Link>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <section id="got-paid" className="card p-6 md:p-8 space-y-4">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <h2 className="font-serif text-2xl font-bold">Got paid?</h2>
+            <p className="text-sm text-stone-500">Log each paycheck from each job. We&apos;ll show you where it should go.</p>
+          </div>
+          {byJob.size > 0 && (
+            <div className="text-sm text-right">
+              <p className="label mb-1">This month</p>
+              {[...byJob.entries()].map(([j, v]) => <p key={j}>{j}: <b>{money(v)}</b></p>)}
+              <p className="text-stone-500">Total {money(incomeThisMonth)}{takeHome > 0 && <> of the {money(takeHome)} your plan expects</>}</p>
+            </div>
+          )}
+        </div>
+        {paidAmt > 0 && shares && (
+          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-900">
+            <p className="font-semibold mb-1">Logged {money(paidAmt)} from {job}. Here&apos;s where it goes:</p>
+            <p>Needs <b>{money(paidAmt * shares.needs)}</b> · Wants <b>{money(paidAmt * shares.wants)}</b> · Savings <b>{money(paidAmt * shares.savings)}</b></p>
+            <p className="text-xs mt-1">{saved ? `We logged the ${money(paidAmt * shares.savings)} savings transfer to "${savingsLine}". Make sure you actually move it in your bank app.` : "Move the savings part to your savings account today, before it gets spent."}</p>
+          </div>
+        )}
+        <form action={logPaycheck} className="grid sm:grid-cols-[140px_1fr_150px] gap-3 items-end">
+          <label className="block"><span className="label block mb-1">Amount ($)</span><input name="amount" type="number" step="0.01" min="0.01" required placeholder="420" className="field" /></label>
+          <label className="block"><span className="label block mb-1">Which job?</span><input name="job" list="jobs" required maxLength={60} placeholder="e.g. Campus cafe" className="field" /></label>
+          <label className="block"><span className="label block mb-1">Payday</span><input name="date" type="date" defaultValue={now.toISOString().slice(0, 10)} className="field" /></label>
+          <datalist id="jobs">{jobs.map(j => <option key={j} value={j} />)}</datalist>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2 cursor-pointer">
+            <input type="checkbox" name="save" defaultChecked={!!shares} className="accent-[#b8893a]" />
+            <span>Also log my savings transfer{shares ? ` (${Math.round(shares.savings * 100)}% of this paycheck)` : ""} to &ldquo;{savingsLine}&rdquo;</span>
+          </label>
+          <button className="btn-gold">Log paycheck</button>
+        </form>
+      </section>
+
+      {profile && !profile.hasHysa && profile.currentSavings > 0 && (
+        <Link href="/app/budget/savings" className="card p-6 flex items-center justify-between gap-4 flex-wrap hover:border-gold/60">
+          <div>
+            <p className="label text-gold mb-1">Your savings could earn more</p>
+            <p className="font-semibold">{money(profile.currentSavings)} in a regular account earns about {money(profile.currentSavings * ASSUMPTIONS.regularApy / 100)} a year. In a high-yield account, closer to {money(profile.currentSavings * ASSUMPTIONS.hysaApy / 100)}.</p>
+          </div>
+          <span className="btn">Find an account</span>
+        </Link>
+      )}
+
       <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
         {cards.map(([label, value, color]) => (
           <div key={label} className="card p-6">
@@ -116,6 +191,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
         ))}
       </div>
 
+      <p className="label -mb-6">Other income, a bill or a purchase</p>
       <form action={addBudgetItem} className="card p-6 grid md:grid-cols-[130px_140px_1fr_1fr_150px_auto] gap-3">
         <select name="type" className="field"><option value="expense">Expense</option><option value="income">Income</option><option value="savings">Savings</option></select>
         <input name="amount" type="number" step="0.01" min="0.01" required placeholder="Amount" className="field" />

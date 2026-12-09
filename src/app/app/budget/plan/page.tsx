@@ -22,6 +22,12 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     db.place.findMany({ where: { userId: user.id, price: { not: null } }, orderBy: { price: "asc" } }),
     getSeries("MORTGAGE30US"),
   ]);
+  // Variable income (part-time jobs, tips): average of the last three full months of logged income.
+  const since = new Date(); since.setDate(1); since.setMonth(since.getMonth() - 3);
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const recent = await db.budgetItem.findMany({ where: { userId: user.id, type: "income", date: { gte: since.toISOString().slice(0, 10), lt: `${thisMonth}-01` } }, select: { amount: true, date: true } });
+  const loggedMonths = new Set(recent.map(r => r.date.slice(0, 7))).size;
+  const avgIncome = loggedMonths ? recent.reduce((s, r) => s + r.amount, 0) / loggedMonths : 0;
   const rate = Math.round((latest(mortgage)?.value ?? 7) * 100) / 100;
   const v = profile ?? { monthlyIncome: 0, annualGross: 0, monthlyDebts: 0, currentSavings: 0, savePct: 20, downPct: 5, hasHysa: false, has401k: false, goals: "{}" };
   const goals = parseGoals(v.goals);
@@ -49,7 +55,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
           <p className="label text-gold mb-1">Step 1</p>
           <h2 className="font-serif text-2xl font-bold mb-4">What does your money look like today?</h2>
           <div className="grid md:grid-cols-2 gap-4">
-            <label className="block"><span className="label block mb-1">How much do you take home each month? ($, after taxes)</span><input name="monthlyIncome" type="number" min={0} step="any" defaultValue={v.monthlyIncome || ""} required className="field" /></label>
+            <label className="block"><span className="label block mb-1">How much do you take home each month? ($, after taxes)</span><input name="monthlyIncome" type="number" min={0} step="any" defaultValue={v.monthlyIncome || ""} required className="field" /><span className="text-[11px] text-stone-400">{avgIncome > 0 ? <>Your logged paychecks average <b>{money(avgIncome)}</b> a month (last {loggedMonths} month{loggedMonths === 1 ? "" : "s"}).</> : "More than one job, or hours that change? Add up a typical month, and lean low."}</span></label>
             <label className="block"><span className="label block mb-1">How much do you have saved right now? ($)</span><input name="currentSavings" type="number" min={0} step="any" defaultValue={v.currentSavings || ""} className="field" /></label>
             <label className="block"><span className="label block mb-1">Yearly salary before taxes ($)</span><input name="annualGross" type="number" min={0} step="any" defaultValue={v.annualGross || ""} className="field" /><span className="text-[11px] text-stone-400">Lenders use this to check your debt-to-income.</span></label>
             <label className="block"><span className="label block mb-1">Monthly debt payments ($)</span><input name="monthlyDebts" type="number" min={0} step="any" defaultValue={v.monthlyDebts || ""} className="field" /><span className="text-[11px] text-stone-400">Car, student loans, credit card minimums. Not rent or utilities.</span></label>
@@ -93,7 +99,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
           <h2 className="font-serif text-2xl font-bold mb-1">Program prerequisites</h2>
           <p className="text-sm text-stone-500 mb-4">Before the buying program, three foundations. If any are missing, the Renter Playbook is your first program.</p>
           <div className="space-y-3">
-            <label className="flex items-start gap-3 cursor-pointer"><input type="checkbox" name="hasHysa" defaultChecked={v.hasHysa} className="mt-1 accent-[#b8893a]" /><span><span className="font-semibold block">I have a high-yield savings account</span><span className="text-xs text-stone-400">{prereqs[0].detail}</span></span></label>
+            <label className="flex items-start gap-3 cursor-pointer"><input type="checkbox" name="hasHysa" defaultChecked={v.hasHysa} className="mt-1 accent-[#b8893a]" /><span><span className="font-semibold block">I have a high-yield savings account</span><span className="text-xs text-stone-400">{prereqs[0].detail}</span>{!v.hasHysa && <Link href="/app/budget/savings" className="block text-xs text-gold font-semibold mt-1">Don&apos;t have one yet? Find one that fits you →</Link>}</span></label>
             <label className="flex items-start gap-3 cursor-pointer"><input type="checkbox" name="has401k" defaultChecked={v.has401k} className="mt-1 accent-[#b8893a]" /><span><span className="font-semibold block">I&apos;ve started a 401(k)</span><span className="text-xs text-stone-400">{prereqs[1].detail}</span></span></label>
             <p className="text-sm"><span className="font-semibold">Savings of ${ASSUMPTIONS.minSavings.toLocaleString()}–${ASSUMPTIONS.targetSavings.toLocaleString()}:</span> <span className="text-stone-500">we check this against the amount you entered in Step 1.</span></p>
           </div>

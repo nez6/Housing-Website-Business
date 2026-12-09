@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { COURSE_KEY, RENTER_KEY, isProduct } from "@/lib/products";
 import { isOffer } from "@/lib/offers";
 import { stripe } from "@/lib/stripe";
+import { recordCheckout, recordInvoice, recordRefund } from "@/lib/payments";
 
 export async function POST(req: NextRequest) {
   const signature = req.headers.get("stripe-signature");
@@ -41,13 +42,19 @@ export async function POST(req: NextRequest) {
         update: { status: "paid", paymentIntentId },
       });
     }
+    await recordCheckout(session);
   }
+
+  // Each monthly charge, for the admin payments view. Stripe charges saved cards automatically and retries failures.
+  if (event.type === "invoice.paid") await recordInvoice(event.data.object as Stripe.Invoice, "paid");
+  if (event.type === "invoice.payment_failed") await recordInvoice(event.data.object as Stripe.Invoice, "failed");
 
   // A full refund removes the access it paid for.
   if (event.type === "charge.refunded") {
     const charge = event.data.object as Stripe.Charge;
     const pi = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
     if (charge.refunded && pi) await db.purchase.updateMany({ where: { paymentIntentId: pi }, data: { status: "refunded" } });
+    await recordRefund(charge);
   }
 
   return NextResponse.json({ received: true });

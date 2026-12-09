@@ -3,7 +3,9 @@ import { db } from "./db";
 import { requireUser } from "./auth";
 import { COURSE_KEY, PRODUCT_KEYS, RENTER_KEY, type ProductKey } from "./products";
 
-const ACTIVE = ["active", "trialing"];
+// past_due: a renewal failed and Stripe is retrying it. Access stays on during retries; Stripe cancels
+// the subscription (status "canceled") if every retry fails, which removes access.
+const ACTIVE = ["active", "trialing", "past_due"];
 
 // Local-only paywall bypass. Ignored in production even if the variable is set by mistake.
 export const devUnlockAll = () => process.env.DEV_UNLOCK_ALL === "true" && process.env.NODE_ENV !== "production";
@@ -69,5 +71,17 @@ export async function requireMatrixAccess() {
 export async function requireRenter() {
   const user = await requireUser();
   if (!(await hasRenter(user.id))) redirect("/app/renter");
+  return user;
+}
+
+// Money hub (bank feeds, life P&L, 1040 estimate): included with the Budget Planner or the
+// House Hacking Business, since it posts into both.
+export async function hasMoney(userId: string) {
+  return (await hasAccess(userId, "budget")) || (await hasAccess(userId, "business"));
+}
+
+export async function requireMoney() {
+  const user = await requireUser();
+  if (!(await hasMoney(user.id))) redirect("/app?locked=budget");
   return user;
 }

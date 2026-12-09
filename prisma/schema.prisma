@@ -21,10 +21,14 @@ model User {
   houseTasks       HouseTask[]
   homeTasks        HomeTask[]
   catalogItems     CatalogItem[]
+  catalogShelves   CatalogShelf[]
+  homeRooms        HomeRoom[]
+  homeRoomsReady   Boolean        @default(false) // default rooms created once; after that the user owns the layout
   budgetItems      BudgetItem[]
   budgetLimits     BudgetLimit[]
   properties       Property[]
   purchases        Purchase[]
+  payments         Payment[]
   courseProgress   CourseProgress[]
   criteria         Criterion[]
   places           Place[]
@@ -33,6 +37,11 @@ model User {
   visionItems      VisionItem[]
   budgetLines      BudgetLine[]
   subleases        Sublease[]
+  bankConnections  BankConnection[]
+  bankAccounts     BankAccount[]
+  bankTransactions BankTransaction[]
+  categoryRules    CategoryRule[]
+  taxProfiles      TaxProfile[]
 }
 
 // One row per product a user subscribes to: "house" | "home" | "budget"
@@ -74,15 +83,49 @@ model HomeTask {
 }
 
 model CatalogItem {
+  id          String  @id @default(cuid())
+  userId      String
+  category    String
+  subcategory String? // shelf inside the category, e.g. "Jeans" under Pants (see src/lib/home-catalog.ts)
+  name        String
+  type        String  // "have" | "want"
+  status      String  @default("keep") // "keep" | "donate" | "replace"
+  price       Float?  // what it costs, or would cost (feeds the Budget Planner)
+  purchasedOn String? // YYYY-MM-DD
+  notes       String? // warranty, serial number, where it lives, the story behind it
+  receiptPath String? // ReceiptFile id, same storage as business expense receipts
+  receiptName String?
+  receiptType String?
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// A section of the user's house in the home catalog. Created from ROOMS in src/lib/home-catalog.ts
+// the first time the catalog loads, then fully editable. categories is a JSON array of category names;
+// each category sits in at most one room.
+model HomeRoom {
+  id         String @id @default(cuid())
+  userId     String
+  name       String
+  emoji      String @default("🏠")
+  color      String @default("#b8893a")
+  categories String @default("[]")
+  sort       Int    @default(0)
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Shelves a user added to a catalog category beyond the defaults, kept even while empty.
+model CatalogShelf {
   id       String @id @default(cuid())
   userId   String
   category String
   name     String
-  type     String // "have" | "want"
-  price    Float? // what it costs, or would cost (feeds the Budget Planner)
   user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@unique([userId, category, name])
 }
 
 model BudgetItem {
@@ -93,6 +136,7 @@ model BudgetItem {
   category    String
   type        String // "income" | "expense" | "savings"
   description String?
+  bankTxnId   String?  @unique // set when this row was posted from a bank transaction (Money hub)
   createdAt   DateTime @default(now())
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -142,6 +186,7 @@ model Expense {
   receiptPath String?
   receiptName String?
   receiptType String?
+  bankTxnId   String?  @unique // set when this row was posted from a bank transaction (Money hub)
   createdAt   DateTime @default(now())
   property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
 
@@ -155,6 +200,7 @@ model RentIncome {
   date       String
   amount     Float
   note       String?
+  bankTxnId  String?  @unique // set when this row was posted from a bank transaction (Money hub)
   property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
 
   @@index([userId, propertyId])
@@ -252,6 +298,7 @@ model BudgetProfile {
   currentSavings Float    @default(0)
   hasHysa        Boolean  @default(false)
   has401k        Boolean  @default(false)
+  hysaBank       String?  // which high-yield account they opened (from the savings finder)
   goals          String   @default("{}") // JSON: { primary: string[], notes: { [dimension]: string } }
   updatedAt      DateTime @updatedAt
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -379,4 +426,157 @@ model LeaseSignature {
   lease        Lease    @relation(fields: [leaseId], references: [id], onDelete: Cascade)
 
   @@index([leaseId])
+}
+
+// ---------- Money hub: bank feeds, categorization, life P&L and the 1040 estimate ----------
+
+// One linked bank login (a Plaid Item) or one CSV import source.
+model BankConnection {
+  id           String        @id @default(cuid())
+  userId       String
+  provider     String        // plaid | csv
+  institution  String
+  itemId       String?       @unique // Plaid item_id
+  accessToken  String?       // Plaid access_token, AES-256-GCM encrypted (src/lib/crypto.ts)
+  cursor       String?       // Plaid /transactions/sync cursor
+  status       String        @default("ok") // ok | error | login_required
+  error        String?
+  lastSyncedAt DateTime?
+  createdAt    DateTime      @default(now())
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accounts     BankAccount[]
+
+  @@index([userId])
+}
+
+model BankAccount {
+  id               String            @id @default(cuid())
+  userId           String
+  connectionId     String
+  externalId       String            // Plaid account_id, or a generated id for CSV accounts
+  name             String
+  mask             String?
+  type             String            @default("depository") // depository | credit | loan | investment | other
+  subtype          String?
+  currentBalance   Float?
+  availableBalance Float?
+  hidden           Boolean           @default(false)
+  connection       BankConnection    @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions     BankTransaction[]
+
+  @@unique([connectionId, externalId])
+  @@index([userId])
+}
+
+// One posted bank transaction. amount is signed: positive = money in, negative = money out.
+// kind decides which ledger it is posted to (see src/lib/categorize.ts):
+//   income | expense | savings      -> BudgetItem
+//   rent_income                     -> RentIncome (propertyId)
+//   rental_expense                  -> Expense (propertyId, schedE, use)
+//   biz_income | biz_expense        -> Schedule C (read from here by src/lib/tax1040.ts)
+//   tax_payment                     -> federal estimated tax paid
+//   transfer | ignore               -> nowhere
+model BankTransaction {
+  id           String      @id @default(cuid())
+  userId       String
+  accountId    String
+  externalId   String      // Plaid transaction_id, or a content hash for CSV rows
+  date         String      // YYYY-MM-DD
+  amount       Float
+  name         String
+  merchant     String?
+  plaidCategory String?    // personal_finance_category.detailed
+  kind         String?     // null = needs review
+  category     String?     // budget line name (income/expense/savings) or Schedule C label
+  schedE       String?     // Schedule E category key (src/lib/tax.ts) for rental_expense
+  use          String?     // rental | shared | personal for rental_expense
+  propertyId   String?
+  deduction    String?     // charity | medical: feeds Schedule A
+  suggested    String?     // JSON guess { kind, category, schedE } shown in review until confirmed
+  ruleId       String?
+  createdAt    DateTime    @default(now())
+  account      BankAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, externalId])
+  @@index([userId, date])
+}
+
+// "When the description contains X, categorize it like this." Applied on every sync and import.
+model CategoryRule {
+  id         String  @id @default(cuid())
+  userId     String
+  match      String  // case-insensitive substring of the transaction name/merchant
+  kind       String
+  category   String?
+  schedE     String?
+  use        String?
+  propertyId String?
+  deduction  String?
+  createdAt  DateTime @default(now())
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, match])
+}
+
+// Inputs for the 1040 estimate that a bank feed can't see (W-2 gross, withholding, pre-tax savings).
+model TaxProfile {
+  id              String @id @default(cuid())
+  userId          String
+  year            Int
+  filingStatus    String @default("single") // single | mfj
+  w2Wages         Float  @default(0)  // box 1, full year
+  w2Withheld      Float  @default(0)  // box 2, full year
+  w2SsWages       Float  @default(0)  // box 3 (0 = same as box 1)
+  preTaxAdjust    Float  @default(0)  // traditional IRA, HSA (outside payroll), student loan interest
+  childrenUnder17 Int    @default(0)
+  stateLocalTax   Float  @default(0)  // state/local income tax paid, for the SALT deduction
+  otherItemized   Float  @default(0)  // anything else you itemize
+  otherIncome     Float  @default(0)  // interest, dividends, 1099 income not in the bank feed
+  extraEstimated  Float  @default(0)  // estimated payments made outside linked accounts
+  priorYearTax    Float  @default(0)  // last year's total tax, for the safe-harbor amount
+  priorYearAgi    Float  @default(0)
+  suspendedLoss   Float  @default(0)  // passive rental loss carried in from prior years
+  user            User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, year])
+}
+
+// Every charge Stripe reports (subscription invoices and one-time checkouts), for the admin payments view.
+model Payment {
+  id              String   @id @default(cuid())
+  userId          String?
+  email           String?
+  stripeId        String   @unique // invoice id (subscriptions) or checkout session id (one-time)
+  kind            String   // "subscription" | "one_time"
+  product         String?  // product, plan or offer key
+  amount          Int      // cents
+  refunded        Int      @default(0) // cents
+  currency        String   @default("usd")
+  status          String   // "paid" | "failed" | "refunded" | "partial_refund"
+  paymentIntentId String?
+  paidAt          DateTime @default(now())
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([paymentIntentId])
+  @@index([paidAt])
+}
+
+// High-yield savings accounts shown in the Budget Planner's savings finder. Maintained by the admin at /app/admin/savings.
+model SavingsAccountOption {
+  id               String   @id @default(cuid())
+  bank             String
+  account          String?
+  apy              Float    // %
+  minDeposit       Float    @default(0) // to open
+  minBalanceForApy Float    @default(0) // balance needed to earn the APY
+  monthlyFee       Float    @default(0)
+  insured          String   @default("FDIC") // "FDIC" | "NCUA" | "none"
+  url              String
+  checkedOn        String   // YYYY-MM-DD the rate was last confirmed on the bank's site
+  notes            String?
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now())
 }

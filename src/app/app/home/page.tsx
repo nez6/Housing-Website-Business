@@ -2,7 +2,9 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { hasAccess, requireProduct } from "@/lib/entitlements";
 import { LINK } from "@/lib/budget-builder";
-import { addCatalogItem, addHomeTask, buyCatalogItem, deleteCatalogItem, deleteHomeTask, logTaskCost, toggleHomeTask } from "./actions";
+import { HomeCatalog } from "@/components/home/HomeCatalog";
+import { getHomeRooms } from "@/lib/home-rooms";
+import { addHomeTask, deleteHomeTask, logTaskCost, toggleHomeTask } from "./actions";
 
 const AREAS = ["Kitchen", "Living Room", "Bedrooms", "Bathrooms", "Garden", "Garage"];
 const FREQUENCIES = ["daily", "weekly", "monthly", "seasonal", "yearly"];
@@ -12,9 +14,11 @@ const usd = (n: number) => `$${Math.round(n).toLocaleString()}`;
 export default async function HomePage() {
   const user = await requireProduct("home");
   const month = new Date().toISOString().slice(0, 7);
-  const [tasks, items, budgetAccess, upkeepLine, homeSpend] = await Promise.all([
+  const [tasks, items, shelves, rooms, budgetAccess, upkeepLine, homeSpend] = await Promise.all([
     db.homeTask.findMany({ where: { userId: user.id }, orderBy: { id: "asc" } }),
     db.catalogItem.findMany({ where: { userId: user.id }, orderBy: { id: "asc" } }),
+    db.catalogShelf.findMany({ where: { userId: user.id }, select: { category: true, name: true }, orderBy: { id: "asc" } }),
+    getHomeRooms(user.id),
     hasAccess(user.id, "budget"),
     db.budgetLine.findFirst({ where: { userId: user.id, name: LINK.homeUpkeep } }),
     db.budgetItem.findMany({ where: { userId: user.id, type: "expense", category: { in: [LINK.homeUpkeep, LINK.homeWants] }, date: { startsWith: month } }, select: { amount: true } }),
@@ -23,7 +27,8 @@ export default async function HomePage() {
   const wantsTotal = items.filter(i => i.type === "want").reduce((s, i) => s + (i.price ?? 0), 0);
   const spentThisMonth = homeSpend.reduce((s, x) => s + x.amount, 0);
   const taskAreas = Array.from(new Set([...AREAS, ...tasks.map(t => t.area)]));
-  const catalogCategories = Array.from(new Set([...AREAS, ...items.map(i => i.category)]));
+  // Receipt file location stays on the server; the client only needs to know one exists.
+  const catalog = items.map(({ receiptPath, userId: _userId, ...i }) => ({ ...i, hasReceipt: !!receiptPath }));
 
   return (
     <div className="space-y-12">
@@ -41,7 +46,7 @@ export default async function HomePage() {
           ) : (
             <p className="text-sm text-stone-500 mt-1">Add the Budget Planner to track what your home costs against your budget.</p>
           )}
-          <p className="text-xs text-stone-400 mt-1">Add a cost to a task or a price to a want below. Use &ldquo;Log cost&rdquo; or &ldquo;Bought it&rdquo; to record it in your budget.</p>
+          <p className="text-xs text-stone-400 mt-1">Add a cost to a task or a price to a wish below. Use &ldquo;Log cost&rdquo; or &ldquo;Bought it&rdquo; (inside a wishlist item) to record it in your budget.</p>
         </div>
         <Link href={budgetAccess ? "/app/budget" : "/app"} className="btn">{budgetAccess ? "Open the budget" : "Get the Budget Planner"}</Link>
       </div>
@@ -85,42 +90,11 @@ export default async function HomePage() {
       </section>
 
       <section className="space-y-6">
-        <h2 className="font-serif text-2xl font-bold">Home catalog</h2>
-        <form action={addCatalogItem} className="card p-6 grid md:grid-cols-[1fr_170px_120px_130px_auto] gap-3">
-          <input name="name" required placeholder="e.g. Standing desk" className="field" />
-          <select name="category" className="field">{catalogCategories.map(c => <option key={c}>{c}</option>)}</select>
-          <select name="type" className="field"><option value="have">Have</option><option value="want">Want</option></select>
-          <input name="price" type="number" min={0} step="any" placeholder="Price ($)" className="field" />
-          <button className="btn">Add item</button>
-        </form>
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {catalogCategories.filter(c => items.some(i => i.category === c)).map(cat => (
-            <div key={cat} className="card p-6">
-              <h3 className="label mb-4">{cat}</h3>
-              {(["have", "want"] as const).map(type => {
-                const list = items.filter(i => i.category === cat && i.type === type);
-                if (!list.length) return null;
-                return (
-                  <div key={type} className="mb-4 last:mb-0">
-                    <p className={`text-[10px] font-bold uppercase tracking-widest mb-2 ${type === "have" ? "text-indigo-400" : "text-emerald-500"}`}>{type === "have" ? "Have" : "Wants"}</p>
-                    <ul className="space-y-2">
-                      {list.map(i => (
-                        <li key={i.id} className="flex items-center justify-between text-sm bg-stone-50 rounded-xl px-3 py-2">
-                          <span>{i.name}{i.price != null && <span className="text-stone-400"> · {usd(i.price)}</span>}</span>
-                          {budgetAccess && type === "want" && i.price ? <form action={buyCatalogItem}><input type="hidden" name="id" value={i.id} /><button className="text-[11px] font-semibold text-gold cursor-pointer">Bought it</button></form> : null}
-                          <form action={deleteCatalogItem}>
-                            <input type="hidden" name="id" value={i.id} />
-                            <button aria-label="Delete item" className="text-stone-300 hover:text-rose-500 cursor-pointer">✕</button>
-                          </form>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+        <div>
+          <h2 className="font-serif text-2xl font-bold">Home catalog</h2>
+          <p className="text-sm text-stone-500">Everything you own and everything you want, room by room. Tap any item to add a price, notes or its receipt.</p>
         </div>
+        <HomeCatalog items={catalog} shelves={shelves} rooms={rooms} budgetAccess={budgetAccess} />
       </section>
     </div>
   );

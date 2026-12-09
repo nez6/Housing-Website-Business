@@ -16,7 +16,7 @@ Each product is its own Stripe subscription. Access is gated per product in `src
 
 ```
 npm install
-cp .env.example .env      # set AUTH_SECRET (openssl rand -base64 32)
+cp .env.example .env      # set AUTH_SECRET (openssl rand -base64 32) and DATABASE_URL (Neon Postgres)
 npx prisma db push
 npm run dev
 ```
@@ -52,7 +52,6 @@ Prices live in `src/lib/offers.ts`. Create each as a **one-time** Price in Strip
 
 - Receipts are stored on local disk in `uploads/`. Move them to S3-compatible storage (with encryption) before hosting for real users.
 
-- Switch `prisma/schema.prisma` to `postgresql` and use a hosted database (SQLite is for local development only).
 - Have a real estate attorney review the copy and disclaimers.
 
 ## Money & taxes (`/app/money`)

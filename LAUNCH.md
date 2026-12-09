@@ -4,7 +4,7 @@ Do everything in Stripe **test mode** first, then repeat the Stripe steps in liv
 
 ## 1. Database (Neon)
 1. Create a project at neon.tech. Copy the **pooled** connection string (it contains `-pooler`).
-2. In `prisma/schema.prisma`, change `provider = "sqlite"` to `provider = "postgresql"`.
+2. `prisma/schema.prisma` is already set to `provider = "postgresql"`.
 3. Locally, put the Neon URL in `.env` as `DATABASE_URL` and run `npx prisma db push` to create the tables.
    (Local dev then uses Neon too. Create a separate Neon branch for development so test data stays out of production.)
 

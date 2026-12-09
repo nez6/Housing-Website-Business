@@ -2,10 +2,10 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// SQLite for local development. To go to production, change provider to "postgresql"
-// and point DATABASE_URL at a hosted Postgres (Neon, Supabase, etc).
+// Postgres (Neon). DATABASE_URL is the pooled connection string, the one with "-pooler" in it.
+// Use a separate Neon branch for local development so test data stays out of production.
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 

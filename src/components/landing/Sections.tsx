@@ -183,7 +183,7 @@ export function Footer() {
   );
 }
 
-export function Offers({ loggedIn, seatsLeft }: { loggedIn: boolean; seatsLeft: number }) {
+export function Offers({ loggedIn, seatsLeft }: { loggedIn: boolean; seatsLeft: number | null }) {
   const cheapest = Math.min(...JOURNEY.map(j => PRODUCTS[j.key].price));
   return (
     <section id="pricing" className="scroll-mt-16 bg-white border-y border-stone-200">
@@ -203,14 +203,14 @@ export function Offers({ loggedIn, seatsLeft }: { loggedIn: boolean; seatsLeft: 
           </div>
 
           <div className="card p-8 flex flex-col border-2 !border-ink">
-            <p className="label mb-3">Founders Deal · {seatsLeft > 0 ? `${seatsLeft} of ${FOUNDERS_SEATS} seats left` : "Sold out"}</p>
+            <p className="label mb-3">Founders Deal · {seatsLeft == null ? `Only ${FOUNDERS_SEATS} seats` : seatsLeft > 0 ? `${seatsLeft} of ${FOUNDERS_SEATS} seats left` : "Sold out"}</p>
             <p className="font-serif text-5xl font-bold">{offerPrice("lifetime")}<span className="text-lg font-sans font-normal text-stone-400"> one time</span></p>
             <p className="text-sm text-stone-500 mt-3 mb-6">{OFFERS.lifetime.tagline}</p>
             <ul className="space-y-3 text-sm text-stone-700 flex-1 mb-8">
               {["All five tools, no monthly fees, lifetime access", "The course: buy in 6 months, get renters in 6 months", "10 one-on-one calls, 15 minutes each, from buying to setting up your house hack", "Help getting your first renter", "Lifetime access to any and all group calls"].map(i => <li key={i} className="flex gap-3"><span className="text-gold">✓</span>{i}</li>)}
               <li className="text-xs text-stone-400 pt-2">Separately, the five tools cost ${monthlyAllFive} a month, so this pays for itself in about {monthsToBreakEven} months.</li>
             </ul>
-            {seatsLeft > 0 ? <Link href={offerHref("lifetime", loggedIn)} className="btn w-full">Claim a founders seat</Link> : <span className="btn-ghost !border !border-stone-300 w-full justify-center opacity-60">Sold out</span>}
+            {seatsLeft == null || seatsLeft > 0 ? <Link href={offerHref("lifetime", loggedIn)} className="btn w-full">Claim a founders seat</Link> : <span className="btn-ghost !border !border-stone-300 w-full justify-center opacity-60">Sold out</span>}
           </div>
 
           <div className="card p-8 flex flex-col !bg-panel text-white !border-0 relative">

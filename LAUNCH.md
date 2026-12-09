@@ -5,7 +5,10 @@ Do everything in Stripe **test mode** first, then repeat the Stripe steps in liv
 ## 1. Database (Neon)
 1. Create a project at neon.tech. Copy the **pooled** connection string (it contains `-pooler`).
 2. `prisma/schema.prisma` is already set to `provider = "postgresql"`.
-3. Locally, put the Neon URL in `.env` as `DATABASE_URL` and run `npx prisma db push` to create the tables.
+3. Put both Neon URLs in Vercel (the Neon integration does this) and locally with `npx vercel env pull .env`:
+   `DATABASE_URL` (pooled, has `-pooler`) and `DATABASE_URL_UNPOOLED` (direct).
+   Tables are created by `prisma migrate deploy`, which runs on every Vercel build. To run it yourself: `npx prisma migrate deploy`.
+   If you already created the tables with `prisma db push`, mark the first migration as done once: `npx prisma migrate resolve --applied 0_init`.
    (Local dev then uses Neon too. Create a separate Neon branch for development so test data stays out of production.)
 
 ## 2. Stripe (dashboard.stripe.com)

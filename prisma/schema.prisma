@@ -5,8 +5,9 @@ generator client {
 // Postgres (Neon). DATABASE_URL is the pooled connection string, the one with "-pooler" in it.
 // Use a separate Neon branch for local development so test data stays out of production.
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")          // pooled (has "-pooler"): used by the app
+  directUrl = env("DATABASE_URL_UNPOOLED") // direct: used by migrations
 }
 
 model User {

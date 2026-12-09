@@ -17,7 +17,7 @@ Each product is its own Stripe subscription. Access is gated per product in `src
 ```
 npm install
 cp .env.example .env      # set AUTH_SECRET (openssl rand -base64 32) and DATABASE_URL (Neon Postgres)
-npx prisma db push
+npx prisma migrate deploy
 npm run dev
 ```
 

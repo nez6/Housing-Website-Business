@@ -6,7 +6,11 @@ import { FinalCta, Footer, Hero, Nav, Offers, Paths, ProductSections, ProgramSec
 
 export default async function Landing() {
   const loggedIn = !!(await getUser());
-  const seatsLeft = await foundersSeatsLeft();
+  // A database outage shouldn't take down the marketing page: show the offer without a live seat count.
+  const seatsLeft = await foundersSeatsLeft().catch((e: unknown) => {
+    console.error("foundersSeatsLeft failed", e);
+    return null;
+  });
   return (
     <main>
       <Nav loggedIn={loggedIn} />
